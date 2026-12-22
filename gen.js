@@ -141,14 +141,42 @@
     const nOk = R() < 0.5 ? 1 : 2, okAt = sh([0, 1, 2, 3, 4]).slice(0, nOk);
     return ids.map((id, i) => `${id}|${date}:d${i}|${okAt.includes(i) ? "o" : "x"}`);
   }
-  // 上級の3枚（ふつう・むずかしいから、今日の5枚と別の種類。ヒントなし）。おかしな所なしは0〜1枚
-  function hardTags(date) {
+  // 上級の3枚（ふつう・むずかしいから、今日の5枚と別の種類。ヒントなし）。おかしな所なしは0〜1枚。
+  // 2026-12-24 以降の日は、前の日の上級に出た種類を出さず、前の2日の種類も後回しにする（毎日同じ問いが続かないように）。
+  // ふつう・むずかしいは7種類で、今日の5枚が3つ使うので、今日と別の種類は4つしか残らず、前の日を避けられない。足りない分だけ、今日の5枚と同じ種類（お札・お札の特徴はちがう）を使う。過去の日（〜12-23）は今までの選び方のまま変えない
+  const HARD_FROM = "2026-12-24";
+  const DAY = 864e5, dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const hardOld = (date) => {
     const used = dailyTags(date).map((t) => t.split("|")[0]), R = rng(seedOf("hard:" + date));
     const pool = shuf(R, [...kindsOf(1), ...kindsOf(2)].filter((x) => !used.includes(x)));
     const okAt = R() < 0.5 ? Math.floor(R() * 3) : -1;
-    return pool.slice(0, 3).map((id, i) => `${id}|${date}:h${i}|${i === okAt ? "o" : "x"}`);
+    return { ks: pool.slice(0, 3), okAt };
+  };
+  const hardMemo = new Map();
+  function hardKinds(date) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || date < HARD_FROM) return hardOld(date).ks;
+    if (hardMemo.has(date)) return hardMemo.get(date);
+    // HARD_FROM から順に決める（前の日の結果を使うため）。同じ日付はいつも同じ結果になる
+    for (let ms = Date.parse(HARD_FROM); dayStr(ms) <= date; ms += DAY) {
+      const d = dayStr(ms);
+      if (hardMemo.has(d)) continue;
+      const p1 = hardKinds(dayStr(ms - DAY)), p2 = hardKinds(dayStr(ms - 2 * DAY));
+      const used = dailyTags(d).map((t) => t.split("|")[0]), R = rng(seedOf("hard:" + d)), all = [...kindsOf(1), ...kindsOf(2)];
+      const main = all.filter((x) => !used.includes(x)), same = all.filter((x) => used.includes(x));
+      const h = shuf(R, main.filter((x) => !p1.includes(x) && !p2.includes(x))).slice(0, 3);
+      for (const arr of [main.filter((x) => !p1.includes(x)), same.filter((x) => !p1.includes(x)), main, same]) if (h.length < 3) h.push(...shuf(R, arr.filter((x) => !h.includes(x))).slice(0, 3 - h.length));
+      hardMemo.set(d, h);
+    }
+    return hardMemo.get(date);
+  }
+  function hardTags(date) {
+    const old = !/^\d{4}-\d\d-\d\d$/.test(date) || date < HARD_FROM;
+    let ks, okAt;
+    if (old) ({ ks, okAt } = hardOld(date));
+    else { ks = hardKinds(date); const R = rng(seedOf("hardok:" + date)); okAt = R() < 0.5 ? Math.floor(R() * 3) : -1; }
+    return ks.map((id, i) => `${id}|${date}:h${i}|${i === okAt ? "o" : "x"}`);
   }
 
-  const OSATSU = { KINDS, BY, LV, RULES, SRC, NOTES, FEAT, kindsOf, seedOf, rng, make, keyOf, dailyTags, hardTags };
+  const OSATSU = { KINDS, BY, LV, RULES, SRC, NOTES, FEAT, kindsOf, seedOf, rng, make, keyOf, dailyTags, hardTags, HARD_FROM };
   if (typeof module !== "undefined" && module.exports) module.exports = OSATSU; else root.OSATSU = OSATSU;
 })(typeof self !== "undefined" ? self : this);
