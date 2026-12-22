@@ -67,7 +67,7 @@ const G = createRequire(import.meta.url)(path.join(root, "gen.js"));
     const d = new Date(d0 + i * 864e5).toISOString().slice(0, 10), dl = G.dailyTags(d), hl = G.hardTags(d);
     const dk = dl.map((t) => t.split("|")[0]), hk = hl.map((t) => t.split("|")[0]), dOk = dl.map(G.make).filter((p) => p.ok).length, hOk = hl.map(G.make).filter((p) => p.ok).length;
     if (dl.length !== 5 || new Set(dk).size !== 5 || dk.map((k) => G.BY[k].lv).join() !== "0,0,1,1,2" || dOk < 1 || dOk > 2) bad.push(d + " 今日");
-    if (hl.length !== 3 || new Set(hk).size !== 3 || hk.some((k) => G.BY[k].lv < 1 || dk.includes(k)) || hOk > 1) bad.push(d + " 上級");
+    if (hl.length !== 3 || new Set(hk).size !== 3 || hk.some((k) => G.BY[k].lv < 1 || (d < G.HARD_FROM && dk.includes(k))) || hOk > 1) bad.push(d + " 上級");
     if (JSON.stringify(dl) !== JSON.stringify(G.dailyTags(d))) bad.push(d + " 同じにならない");
     if (dk.join() === prev) sameAsPrev++; prev = dk.join();
     if (i < 60) [...dk, ...hk].forEach((k) => cover.add(k));
@@ -79,6 +79,21 @@ const G = createRequire(import.meta.url)(path.join(root, "gen.js"));
   // 中身（券種・調べた結果の文・答え）まで固定値と比べる（2026-11-07 CodeRabbit）
   const day1 = createHash("sha256").update(JSON.stringify(G.dailyTags("2026-11-17").map(G.make).map((p) => [p.kind, p.note, p.parts.map((x) => x.text), p.ans]))).digest("hex").slice(0, 16);
   check("第1回（2026-11-07）の5枚の中身と答えが変わっていない", day1 === "6657e050d0ca6e92", day1);
+}
+
+{
+  // おもしろさ（2026-12-22）：上級の56%が前の日の上級と同じ種類だった → 2026-12-24 以降の日から直した。過去の日は変えない（gensen-ikura#25・#26 と同じ形）
+  const h = createHash("sha1");
+  for (let i = 0; i < 47; i++) { const d = new Date(Date.parse("2026-11-07") + i * 864e5).toISOString().slice(0, 10); for (const t of [...G.dailyTags(d), ...G.hardTags(d)]) { const P = G.make(t); h.update(JSON.stringify([t, P.q, P.opts, P.ans])); } }
+  check("過去の日（2026-11-07〜12-23）の問題は、直しても変わらない", h.digest("hex").slice(0, 16) === "1ad09b03151571a8");
+  const kd = (t) => t.split("|")[0];
+  let n = 0, same = 0, extra = 0, prev1 = [];
+  for (let i = 0; i < 365 * 3; i++) {
+    const d = new Date(Date.parse(G.HARD_FROM) + i * 864e5).toISOString().slice(0, 10), ks = G.hardTags(d).map(kd);
+    if (i >= 1) { n++; if (ks.some((k) => prev1.includes(k))) same++; }
+    prev1 = ks;
+  }
+  check("2026-12-24 以降の3年分：上級に、前の日の上級と同じ種類が出ない", n > 1000 && same === 0, `前の日と同じ ${same}/${n}`);
 }
 
 // ---- 2. ファイルの中身 ----
